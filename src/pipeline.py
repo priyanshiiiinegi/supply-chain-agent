@@ -1,16 +1,25 @@
 """Clean the supply chain CSV files and load them into PostgreSQL."""
+import logging
 import os
+from pathlib import Path
 
 import pandas as pd
 from dotenv import load_dotenv
 from sqlalchemy import URL, create_engine
 
+from checks import check_columns, report_problems
+
 
 def extract():
-    suppliers = pd.read_csv("data/suppliers.csv")
-    orders = pd.read_csv("data/orders.csv", parse_dates=["order_date"])
-    shipments = pd.read_csv("data/shipments.csv",
-                            parse_dates=["promised_date", "delivery_date"])
+    tables = {}
+    for name in ["suppliers", "orders", "shipments"]:
+        tables[name] = pd.read_csv(f"data/{name}.csv")
+        check_columns(name, tables[name])
+
+    suppliers, orders, shipments = tables.values()
+    orders["order_date"] = pd.to_datetime(orders["order_date"])
+    for column in ["promised_date", "delivery_date"]:
+        shipments[column] = pd.to_datetime(shipments[column])
     return suppliers, orders, shipments
 
 
@@ -38,13 +47,26 @@ def load(tables):
     with engine.begin() as conn:  # all tables load, or none do
         for name, df in tables.items():
             df.to_sql(name, conn, if_exists="replace", index=False)
-            print(f"Loaded {name}: {len(df)} rows")
+            logging.info("Loaded %s: %d rows", name, len(df))
 
 
 def main():
-    suppliers, orders, shipments = extract()
-    orders, shipments = transform(orders, shipments)
-    load({"suppliers": suppliers, "orders": orders, "shipments": shipments})
+    Path("logs").mkdir(exist_ok=True)
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+        handlers=[logging.FileHandler("logs/pipeline.log"),
+                  logging.StreamHandler()])
+    try:
+        suppliers, orders, shipments = extract()
+        report_problems(orders, shipments)
+        orders, shipments = transform(orders, shipments)
+        load({"suppliers": suppliers, "orders": orders,
+              "shipments": shipments})
+        logging.info("Pipeline finished successfully")
+    except Exception:
+        logging.exception("Pipeline failed")
+        raise
 
 
 if __name__ == "__main__":
