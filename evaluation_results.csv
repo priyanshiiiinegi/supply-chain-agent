@@ -1,0 +1,21 @@
+case,expected,got,correct
+rename delivery_date,rename_column,rename_column,True
+rename promised_date,rename_column,"error: 503 UNAVAILABLE. {'error': {'code': 503, 'message': 'This model is currently exp",False
+rename order_id,rename_column,rename_column,True
+rename quantity,rename_column,rename_column,True
+rename order_date,rename_column,rename_column,True
+rename supplier_id,rename_column,rename_column,True
+rename city,rename_column,"error: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your cu",False
+rename name,rename_column,"error: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your cu",False
+missing suppliers,restore_file,"error: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your cu",False
+empty suppliers,restore_file,restore_file,True
+missing orders,restore_file,"error: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your cu",False
+empty orders,restore_file,"error: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your cu",False
+missing shipments,restore_file,"error: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your cu",False
+empty shipments,restore_file,"error: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your cu",False
+bad date in order_date,fix_dates,"error: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your cu",False
+bad date in promised_date,fix_dates,"error: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your cu",False
+bad date in delivery_date,fix_dates,"error: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your cu",False
+quantity 'ten',remove_bad_quantities,"error: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your cu",False
+quantity 'N/A units',remove_bad_quantities,"error: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your cu",False
+quantity 'five hundred',remove_bad_quantities,"error: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your cu",False
