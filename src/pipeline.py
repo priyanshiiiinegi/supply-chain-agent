@@ -42,7 +42,7 @@ def load(tables):
     load_dotenv()
     url = URL.create("postgresql+psycopg2", username="postgres",
                      password=os.environ["DB_PASSWORD"],
-                     host="localhost", port=5432, database="supply_chain")
+                     host=os.getenv("DB_HOST", "localhost"), port=5432, database="supply_chain")
     engine = create_engine(url)
     with engine.begin() as conn:  # all tables load, or none do
         for name, df in tables.items():
