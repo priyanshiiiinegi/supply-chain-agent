@@ -9,7 +9,9 @@ REQUIRED = {
 
 
 def check_columns(name, df):
-    """Stop the pipeline if an expected column is missing."""
+    """Stop the pipeline if the file is empty or a column is missing."""
+    if df.empty:
+        raise ValueError(f"{name}: file has no rows")
     missing = [c for c in REQUIRED[name] if c not in df.columns]
     if missing:
         raise ValueError(f"{name}: missing columns {missing}; "

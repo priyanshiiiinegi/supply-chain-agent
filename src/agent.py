@@ -20,51 +20,109 @@ def run_pipeline():
                           capture_output=True, text=True)
 
 
-def file_columns():
-    return {name: list(pd.read_csv(f"data/{name}.csv", nrows=0).columns)
-            for name in REQUIRED}
+def list_files() -> list[str]:
+    """List the files in the data folder."""
+    return [p.name for p in Path("data").glob("*.csv")]
+
+
+def read_columns(table: str) -> list[str]:
+    """Get the column names of one table."""
+    return list(pd.read_csv(f"data/{table}.csv", nrows=0).columns)
+
+
+def find_bad_values(table: str) -> dict:
+    """Count rows, badly formatted dates and non-numeric quantities."""
+    df = pd.read_csv(f"data/{table}.csv", dtype=str)
+    report = {"rows": len(df)}
+    for column in df.columns:
+        values = df[column].dropna()
+        if column.endswith("_date"):
+            bad = values[~values.str.fullmatch(r"\d{4}-\d{2}-\d{2}")]
+        elif column == "quantity":
+            bad = values[pd.to_numeric(values, errors="coerce").isna()]
+        else:
+            continue
+        if len(bad):
+            report[column] = {"count": len(bad), "examples": list(bad[:3])}
+    return report
 
 
 def diagnose(error):
-    prompt = f"""A data pipeline failed.
+    prompt = f"""A data pipeline failed. Use the tools to investigate.
 Error log:
 {error}
 Expected columns: {json.dumps(REQUIRED)}
-Columns in the files now: {json.dumps(file_columns())}
 
-Reply with JSON only, with these keys:
+Then reply with JSON only, with these keys:
 "cause": one short sentence,
-"action": "rename_column" or "none",
-"table", "old_name", "new_name": strings (empty if action is "none")."""
+"action": "rename_column", "restore_file" (missing or empty file),
+"fix_dates", "remove_bad_quantities" or "none",
+"table": the table name, "old_name", "new_name": only for rename_column."""
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     reply = client.models.generate_content(
         model=MODEL, contents=prompt,
-        config={"response_mime_type": "application/json"})
-    return json.loads(reply.text)
+        config={"tools": [list_files, read_columns, find_bad_values]})
+    text = reply.text
+    return json.loads(text[text.index("{"):text.rindex("}") + 1])
 
 
 def is_safe(fix):
     """Never trust the model blindly: check the proposal against the files."""
-    table = fix.get("table")
-    if fix.get("action") != "rename_column" or table not in REQUIRED:
+    table, action = fix.get("table"), fix.get("action")
+    if table not in REQUIRED:
         return False
-    columns = file_columns()[table]
-    return (fix.get("old_name") in columns
-            and fix.get("new_name") in REQUIRED[table]
-            and fix.get("new_name") not in columns)
+    path = Path("data") / f"{table}.csv"
+    if action == "restore_file":
+        return (Path("data/last_good") / path.name).exists()
+    if not path.exists():
+        return False
+    if action == "rename_column":
+        columns = read_columns(table)
+        return (fix.get("old_name") in columns
+                and fix.get("new_name") in REQUIRED[table]
+                and fix.get("new_name") not in columns)
+    if action == "fix_dates":
+        return any(c.endswith("_date") for c in find_bad_values(table))
+    if action == "remove_bad_quantities":
+        return "quantity" in find_bad_values(table)
+    return False
 
 
 def apply_fix(fix):
     path = Path("data") / f"{fix['table']}.csv"
-    shutil.copy(path, f"{path}.bak")  # backup first
-    df = pd.read_csv(path)
-    df.rename(columns={fix["old_name"]: fix["new_name"]}).to_csv(path, index=False)
+    if path.exists():
+        shutil.copy(path, f"{path}.bak")  # backup first
+    action = fix["action"]
+    if action == "restore_file":
+        shutil.copy(Path("data/last_good") / path.name, path)
+        return
+    df = pd.read_csv(path, dtype=str)
+    if action == "rename_column":
+        df = df.rename(columns={fix["old_name"]: fix["new_name"]})
+    elif action == "fix_dates":  # accepts DD/MM/YYYY only, never guesses
+        for column in [c for c in df.columns if c.endswith("_date")]:
+            slashed = df[column].str.fullmatch(r"\d{2}/\d{2}/\d{4}", na=False)
+            converted = pd.to_datetime(df.loc[slashed, column], format="%d/%m/%Y")
+            df.loc[slashed, column] = converted.dt.strftime("%Y-%m-%d")
+    else:
+        bad = pd.to_numeric(df["quantity"], errors="coerce").isna()
+        df[bad].to_csv(f"data/rejected_{fix['table']}.csv", index=False)
+        df = df[~bad]
+    df.to_csv(path, index=False)
+
+
+def save_last_good():
+    """Keep a copy of files that worked, to restore from later."""
+    Path("data/last_good").mkdir(exist_ok=True)
+    for name in REQUIRED:
+        shutil.copy(f"data/{name}.csv", f"data/last_good/{name}.csv")
 
 
 def main():
     load_dotenv()
     result = run_pipeline()
     if result.returncode == 0:
+        save_last_good()
         print("Pipeline ran successfully. Nothing to fix.")
         return
 
@@ -76,8 +134,9 @@ def main():
         print("No safe automatic fix. Please check it yourself.")
         return
 
-    print(f"Proposed fix: in {fix['table']}, rename "
-          f"'{fix['old_name']}' to '{fix['new_name']}'")
+    print("Proposed fix:", {k: v for k, v in fix.items() if v and k != "cause"})
+    if fix["action"] == "restore_file":
+        print("Note: this restores older data from the last successful run.")
     if input("Apply this fix? (y/n): ").strip().lower() != "y":
         print("Nothing changed.")
         return
